@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Avogadro's Laboratory | Interactive Chemistry App</title>
+  <meta name="description" content="Interactive hand-tracking app for teaching Avogadro's number and amount of substance through scale-based visualization." />
+  <meta name="theme-color" content="#050505" />
+  <style>
+    :root{
+      --accent:#00f2ff;
+      --gold:#ffd700;
+      --bg:#000;
+      --panel:rgba(0,0,0,.72);
+      --soft:#9cefff;
+      --danger:#ff6b6b;
+      --green:#7dffb2;
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-family:Segoe UI,Arial,sans-serif;color:#fff;-webkit-tap-highlight-color:transparent}
+    body{position:fixed;inset:0}
+    #app{position:fixed;inset:0;width:100vw;height:100dvh;background:#000;overflow:hidden}
+    #video,#fx{position:absolute;inset:0;width:100%;height:100%}
+    #video{object-fit:cover;transform:scaleX(-1);background:#000}
+    #fx{pointer-events:none}
+    header{
+      position:absolute;top:env(safe-area-inset-top,0);left:0;right:0;z-index:20;
+      background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+      border-bottom:2px solid var(--accent);padding:10px 12px 10px;text-align:center
+    }
+    header.reached{border-bottom-color:var(--gold)}
+    .title{font-size:.76rem;font-weight:900;letter-spacing:2px;text-transform:uppercase;opacity:.82}
+    #numberDisplay{margin-top:3px;font-size:clamp(1.34rem,4.5vw,2rem);font-weight:800;color:var(--accent);font-family:"Courier New",monospace;line-height:1.08}
+    header.reached #numberDisplay{color:var(--gold);text-shadow:0 0 18px rgba(255,215,0,.45)}
+    #molDisplay{font-size:clamp(.9rem,3vw,1.03rem);color:var(--soft)}
+    #scaleLabel{margin-top:4px;font-size:.88rem;color:#d8fbff;font-weight:600}
+    #ordersLabel{margin-top:2px;font-size:.8rem;color:#b9d7dc;opacity:.95}
+    sup{font-size:.62em}
+
+    #milestoneWrap{margin-top:10px;padding:0 8px 2px}
+    #milestoneBar{position:relative;height:14px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
+    #milestoneFill{position:absolute;left:0;top:0;bottom:0;width:0%;background:linear-gradient(90deg,var(--accent),#44f7ff,var(--gold))}
+    .marker{position:absolute;top:50%;width:2px;height:18px;background:rgba(255,255,255,.60);transform:translate(-50%,-50%)}
+    #milestoneLabels{display:flex;justify-content:space-between;gap:8px;margin-top:7px;font-size:.76rem;font-weight:700;color:#dffcff}
+    #milestoneLabels span{white-space:nowrap;opacity:.95}
+
+    #conceptPill{
+      position:absolute;left:10px;right:10px;top:calc(env(safe-area-inset-top,0) + 178px);z-index:24;
+      padding:9px 12px;border-radius:16px;background:rgba(0,0,0,.52);border:1px solid rgba(255,255,255,.12);
+      backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:.82rem;line-height:1.35
+    }
+
+    #hud{
+      position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0) + 10px);z-index:26;
+      display:flex;justify-content:flex-end;align-items:flex-end;gap:10px;pointer-events:none
+    }
+    .hudCol{display:none;flex-direction:column;gap:8px;max-width:min(66vw,460px)}
+    .pill{padding:8px 10px;border-radius:999px;background:rgba(0,0,0,.58);border:1px solid rgba(255,255,255,.12);font-size:.82rem;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+    #compatNotice{font-size:.78rem;color:#dffcff}
+    #fallbackNote{display:none;font-size:.8rem;color:#ffe3b0;border-color:rgba(255,213,154,.28);background:rgba(75,45,0,.38)}
+    #fallbackWrap{display:flex;gap:8px;align-items:flex-end;pointer-events:auto}
+    #slider{width:54px;height:min(39vh,300px);border-radius:32px;background:rgba(25,25,25,.82);border:1px solid rgba(255,255,255,.12);padding:6px;position:relative;touch-action:none;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+    #sliderFill{position:absolute;left:6px;right:6px;bottom:6px;height:0%;border-radius:24px;background:linear-gradient(180deg,var(--gold),var(--accent))}
+    #sliderThumb{position:absolute;left:50%;bottom:0%;transform:translate(-50%,50%);width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(0,242,255,.35)}
+    #miniBtns{display:flex;flex-direction:column;gap:6px}
+    #miniBtns button{border:none;border-radius:999px;padding:8px 10px;font-size:.78rem;font-weight:700;background:rgba(0,0,0,.65);color:#fff;border:1px solid rgba(255,255,255,.12)}
+    #overlay,#error{position:absolute;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.92)}
+    #error[hidden]{display:none}
+    .card{width:min(92vw,460px);padding:22px 18px;border-radius:22px;background:rgba(14,14,14,.94);border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 42px rgba(0,0,0,.45);text-align:center}
+    h1{margin:0 0 12px;font-size:1.18rem}
+    p{margin:0 0 14px;line-height:1.45;font-size:.98rem;opacity:.94}
+    button.action{border:none;border-radius:999px;padding:14px 22px;min-height:48px;font-size:1rem;font-weight:800;background:var(--accent);color:#000}
+    .warn{color:#ffd59a;font-size:.92rem}
+
+    @media (max-height:700px){
+      #conceptPill{top:calc(env(safe-area-inset-top,0) + 172px);font-size:.79rem;padding:8px 10px}
+      #milestoneLabels{font-size:.69rem}
+      #slider{height:min(34vh,250px)}
+    }
+    @media (max-width:720px){
+      #hud{left:8px;right:8px;gap:8px}
+      .hudCol{max-width:58vw}
+      .pill{font-size:.76rem;padding:7px 9px}
+      #slider{width:48px;height:min(33vh,250px)}
+      #miniBtns button{font-size:.72rem;padding:7px 8px}
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="overlay">
+    <div class="card">
+      <h1>Avogadro's Laboratory</h1>
+      <p><strong>Closed hand = 1 molecule.</strong><br><strong>Open hand = the quantity increases progressively up to 1 mol.</strong></p>
+      <p>An interactive learning experience designed to help teachers and students visualize the enormous scale of <strong>Avogadro's number</strong>.</p>
+      <p class="warn">The particle cloud is an illustrative representation. It does not display every entity individually.</p>
+      <button id="startBtn" class="action" type="button">Launch Experience</button>
+    </div>
+  </div>
+
+  <div id="error" hidden>
+    <div class="card">
+      <h1>Could not start</h1>
+      <p id="errorText"></p>
+      <button id="retryBtn" class="action" type="button">TRY AGAIN</button>
+    </div>
+  </div>
+
+  <header id="header">
+    <div class="title">Avogadro's Laboratory</div>
+    <div id="numberDisplay">1 MOLECULE</div>
+    <div id="molDisplay">1.66 × 10<sup>-24</sup> mol</div>
+    <div id="scaleLabel">Scale: unit</div>
+    <div id="ordersLabel">About 23.8 orders of magnitude remain to reach 1 mol.</div>
+    <div id="milestoneWrap">
+      <div id="milestoneBar">
+        <div id="milestoneFill"></div>
+        <div class="marker" style="left:0%"></div>
+        <div class="marker" style="left:25.2%"></div>
+        <div class="marker" style="left:50.5%"></div>
+        <div class="marker" style="left:75.7%"></div>
+        <div class="marker" style="left:100%"></div>
+      </div>
+      <div id="milestoneLabels">
+        <span>1</span>
+        <span>10<sup>6</sup></span>
+        <span>10<sup>12</sup></span>
+        <span>10<sup>18</sup></span>
+        <span>1 mol</span>
+      </div>
+    </div>
+  </header>
+
+  <div id="conceptPill">Closed = <strong>1 molecule</strong>. As the hand opens, <strong>a few molecules</strong> appear, then <strong>many</strong>, until reaching <strong>1 mol</strong>.</div>
+
+  <video id="video" playsinline webkit-playsinline muted autoplay></video>
+  <canvas id="fx"></canvas>
+
+  <div id="hud">
+    <div class="hudCol">
+      <div class="pill" id="compatNotice">Best experience: Chrome, Edge, or Safari on a secure HTTPS page.</div>
+      <div class="pill" id="fallbackNote">Hand tracking has not started yet. You can still use the manual slider.</div>
+      <div class="pill" id="statusBadge">Status: waiting to start</div>
+      <div class="pill" id="trackBadge">Tracking: waiting</div>
+      <div class="pill" id="modeBadge">Mode: waiting</div>
+      <div class="pill" id="hintBadge">Representation: illustrative particle cloud</div>
+    </div>
+    <div id="fallbackWrap">
+      <div id="miniBtns">
+        <button data-v="0">1 molecule</button>
+        <button data-v="0.505">10<sup>12</sup></button>
+        <button data-v="1">1 mol</button>
+      </div>
+      <div id="slider" aria-label="Manual quantity control">
+        <div id="sliderFill"></div>
+        <div id="sliderThumb"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { HandLandmarker, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.34/vision_bundle.mjs';
+
+const video = document.getElementById('video');
+const canvas = document.getElementById('fx');
+const ctx = canvas.getContext('2d', { alpha: true });
+const overlay = document.getElementById('overlay');
+const errorBox = document.getElementById('error');
+const errorText = document.getElementById('errorText');
+const startBtn = document.getElementById('startBtn');
+const retryBtn = document.getElementById('retryBtn');
+const header = document.getElementById('header');
+const numberDisplay = document.getElementById('numberDisplay');
+const molDisplay = document.getElementById('molDisplay');
+const scaleLabel = document.getElementById('scaleLabel');
+const ordersLabel = document.getElementById('ordersLabel');
+const milestoneFill = document.getElementById('milestoneFill');
+const statusBadge = document.getElementById('statusBadge');
+const trackBadge = document.getElementById('trackBadge');
+const modeBadge = document.getElementById('modeBadge');
+const compatNotice = document.getElementById('compatNotice');
+const fallbackNote = document.getElementById('fallbackNote');
+const hintBadge = document.getElementById('hintBadge');
+const conceptPill = document.getElementById('conceptPill');
+const slider = document.getElementById('slider');
+const sliderFill = document.getElementById('sliderFill');
+const sliderThumb = document.getElementById('sliderThumb');
+
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const dprMax = isMobile ? 1.25 : 1.6;
+const particleCount = isMobile ? 450 : 900;
+const detectIntervalMs = isMobile ? 140 : 100;
+const drawFPS = isMobile ? 24 : 30;
+const AVOGADRO_EXP = 23.7797;
+
+let tracker = null;
+let streamRef = null;
+let running = false;
+let booting = false;
+let detectTimer = 0;
+let drawTimer = 0;
+let manualUntil = 0;
+let handSeenAt = 0;
+let handValue = 0;
+let touchValue = 0;
+let smoothValue = 0;
+let trackingActive = false;
+let plume = { cx: 0.5, cy: 0.58 };
+let avogadroLock = false;
+let avogadroStableSince = 0;
+let startedAt = 0;
+
+const browserInfo = (() => {
+  const ua = navigator.userAgent;
+  const isFirefox = /Firefox/i.test(ua);
+  const isEdgiOS = /EdgiOS/i.test(ua);
+  const isEdge = /Edg\//i.test(ua) || isEdgiOS;
+  const isCriOS = /CriOS/i.test(ua);
+  const isChrome = (/Chrome/i.test(ua) || isCriOS) && !isEdge;
+  const isSafari = /Safari/i.test(ua) && !isChrome && !isEdge && !isFirefox;
+  let name = 'your browser';
+  if (isFirefox) name = 'Firefox';
+  else if (isEdge) name = 'Edge';
+  else if (isSafari) name = 'Safari';
+  else if (isChrome) name = 'Chrome';
+  return { isFirefox, isEdge, isSafari, isChrome, name };
+})();
+
+const particles = Array.from({ length: particleCount }, (_, i) => ({
+  x: (Math.random() - 0.5),
+  y: (Math.random() - 0.5),
+  vx: (Math.random() - 0.5) * 0.0027,
+  vy: (Math.random() - 0.5) * 0.0027,
+  s: 0.9 + Math.random() * 3.4,
+  a: 0.16 + Math.random() * 0.38,
+  j: Math.random() * Math.PI * 2,
+  depth: 0.55 + Math.random() * 0.75,
+  pulse: Math.random() * Math.PI * 2,
+  orbit: 0.75 + Math.random() * 1.5,
+  glow: i % 10 === 0,
+  drift: (Math.random() - 0.5) * 0.0007
+}));
+
+function setStatus(text, error = false) {
+  statusBadge.textContent = text;
+  statusBadge.style.borderColor = error ? 'rgba(255,107,107,.45)' : 'rgba(255,255,255,.12)';
+  statusBadge.style.background = error ? 'rgba(110,0,0,.35)' : 'rgba(0,0,0,.58)';
+}
+
+function updateBrowserNotice() {
+  const secure = window.isSecureContext;
+  let msg = 'Best experience: Chrome, Edge, or Safari on a secure HTTPS page.';
+  if (!secure) msg = 'Open this app over HTTPS to enable camera access.';
+  else if (browserInfo.isFirefox) msg = 'Firefox may work, but Chrome, Edge, or Safari are recommended for hand tracking.';
+  else if (browserInfo.isEdge) msg = 'Edge detected. If hand tracking is slow to start, use the manual slider while allowing camera access.';
+  else if (browserInfo.isSafari) msg = 'Safari detected. Allow camera access and keep the page open in a secure HTTPS tab.';
+  compatNotice.textContent = msg;
+}
+
+function setFallbackVisible(show, reason = '') {
+  fallbackNote.style.display = show ? 'block' : 'none';
+  if (!show) return;
+  fallbackNote.textContent = reason || 'Hand tracking has not started yet. You can still use the manual slider.';
+}
+
+function fail(message) {
+  running = false;
+  startedAt = 0;
+  clearInterval(detectTimer);
+  cancelAnimationFrame(drawTimer);
+  errorText.textContent = message;
+  errorBox.hidden = false;
+  overlay.style.display = 'none';
+  setStatus('Status: startup error', true);
+}
+
+function formatSci(num) {
+  const [m, e] = num.toExponential(3).split('e+');
+  return `${m} × 10<sup>${e}</sup>`;
+}
+
+function describeScale(exp) {
+  if (exp < 1) return 'Scale: unit';
+  if (exp < 3) return 'Scale: tens and hundreds';
+  if (exp < 6) return 'Scale: thousands';
+  if (exp < 9) return 'Scale: millions';
+  if (exp < 12) return 'Scale: billions';
+  if (exp < 15) return 'Scale: trillions';
+  if (exp < 18) return 'Scale: quadrillions';
+  if (exp < 21) return 'Scale: quintillions';
+  if (exp < 23.4) return 'Scale: sextillions';
+  return "Scale: Avogadro's number";
+}
+
+function updateConcept(v, exp) {
+  if (v < 0.04) {
+    conceptPill.innerHTML = 'Closed hand: <strong>1 molecule</strong>.';
+    return;
+  }
+  if (v < 0.16) {
+    conceptPill.innerHTML = 'As the hand begins to open, <strong>a few visible molecules</strong> appear.';
+    return;
+  }
+  if (v < 0.34) {
+    conceptPill.innerHTML = 'The representation now shows <strong>tens to hundreds</strong> of particles.';
+    return;
+  }
+  if (exp < 6) {
+    conceptPill.innerHTML = 'The quantity grows rapidly: the representation has already passed <strong>thousands</strong>.';
+    return;
+  }
+  if (exp < 12) {
+    conceptPill.innerHTML = 'The simulation has entered the range of <strong>millions to billions</strong>.';
+    return;
+  }
+  if (exp < 18) {
+    conceptPill.innerHTML = 'A small hand movement already corresponds to <strong>trillions and quadrillions</strong>.';
+    return;
+  }
+  if (v > 0.97) {
+    conceptPill.innerHTML = 'Final milestone: <strong>1 mol = 6.022 × 10<sup>23</sup></strong> entities.';
+    return;
+  }
+  conceptPill.innerHTML = 'The simulation is now very close to <strong>1 mol</strong>, within the <strong>quintillions to sextillions</strong> range.';
+}
+
+function updateUI(v) {
+  const fill = `${(v * 100).toFixed(1)}%`;
+  sliderFill.style.height = fill;
+  sliderThumb.style.bottom = fill;
+  milestoneFill.style.width = fill;
+
+  if (v < 0.03) {
+    numberDisplay.innerHTML = '1 MOLECULE';
+    molDisplay.innerHTML = '1.66 × 10<sup>-24</sup> mol';
+    scaleLabel.textContent = 'Scale: unit';
+    ordersLabel.textContent = 'About 23.8 orders of magnitude remain to reach 1 mol.';
+    header.classList.remove('reached');
+    updateConcept(v, 0);
+    return;
+  }
+
+  if (v > 0.97) {
+    numberDisplay.innerHTML = '6.022 × 10<sup>23</sup>';
+    molDisplay.innerHTML = '1.0000 mol';
+    scaleLabel.textContent = "Scale: Avogadro's number";
+    ordersLabel.textContent = "Avogadro's value reached.";
+    header.classList.add('reached');
+    updateConcept(v, AVOGADRO_EXP);
+    return;
+  }
+
+  header.classList.remove('reached');
+  const exp = v * AVOGADRO_EXP;
+  const N = Math.pow(10, exp);
+  const mol = N / 6.02214e23;
+  const ordersLeft = Math.max(0, AVOGADRO_EXP - exp).toFixed(1);
+  numberDisplay.innerHTML = formatSci(N);
+  molDisplay.innerHTML = (mol < 0.0001 ? mol.toExponential(2) : mol.toFixed(4)) + ' mol';
+  scaleLabel.textContent = describeScale(exp);
+  ordersLabel.textContent = `About ${ordersLeft} orders of magnitude remain to reach 1 mol.`;
+  updateConcept(v, exp);
+}
+
+function resize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, dprMax);
+  canvas.width = Math.floor(w * dpr);
+  canvas.height = Math.floor(h * dpr);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function setManual(v) {
+  touchValue = Math.max(0, Math.min(1, v));
+  manualUntil = performance.now() + 3000;
+  avogadroLock = false;
+  avogadroStableSince = 0;
+  modeBadge.textContent = 'Mode: manual control';
+}
+
+function setFromHand(v) {
+  handValue = Math.max(0, Math.min(1, v));
+  handSeenAt = performance.now();
+  trackingActive = true;
+  if (performance.now() > manualUntil) modeBadge.textContent = avogadroLock ? 'Mode: hand (locked at 1 mol)' : 'Mode: hand';
+}
+
+function currentRawTarget() {
+  if (performance.now() < manualUntil) return touchValue;
+  if (performance.now() - handSeenAt < 1100) return handValue;
+  trackingActive = false;
+  return touchValue;
+}
+
+function currentTarget() {
+  const raw = currentRawTarget();
+
+  if (performance.now() < manualUntil) return raw;
+
+  if (avogadroLock) {
+    if (raw < 0.82) {
+      avogadroLock = false;
+      avogadroStableSince = 0;
+      modeBadge.textContent = 'Mode: hand';
+      return raw;
+    }
+    return 1;
+  }
+
+  if (raw > 0.965) {
+    if (!avogadroStableSince) avogadroStableSince = performance.now();
+    if (performance.now() - avogadroStableSince > 450) {
+      avogadroLock = true;
+      modeBadge.textContent = 'Mode: hand (locked at 1 mol)';
+      return 1;
+    }
+  } else {
+    avogadroStableSince = 0;
+  }
+
+  if (raw < 0.02) return 0;
+  return raw;
+}
+
+function setSliderFromY(clientY) {
+  const rect = slider.getBoundingClientRect();
+  const ratio = 1 - ((clientY - rect.top) / rect.height);
+  setManual(ratio);
+}
+
+slider.addEventListener('pointerdown', (e) => {
+  slider.setPointerCapture(e.pointerId);
+  setSliderFromY(e.clientY);
+});
+slider.addEventListener('pointermove', (e) => {
+  if (e.pressure > 0 || e.buttons > 0) setSliderFromY(e.clientY);
+});
+slider.addEventListener('click', (e) => setSliderFromY(e.clientY));
+document.querySelectorAll('#miniBtns button').forEach(btn => btn.addEventListener('click', () => setManual(Number(btn.dataset.v))));
+
+function openness(hand) {
+  const wrist = hand[0];
+  const indexMcp = hand[5];
+  const pinkyMcp = hand[17];
+  const palmWidth = Math.hypot(indexMcp.x - pinkyMcp.x, indexMcp.y - pinkyMcp.y) || 0.0001;
+
+  const tips = [8, 12, 16, 20].map(i => hand[i]);
+  const mcps = [5, 9, 13, 17].map(i => hand[i]);
+
+  let score = 0;
+  for (let i = 0; i < tips.length; i++) {
+    const dTip = Math.hypot(tips[i].x - wrist.x, tips[i].y - wrist.y);
+    const dMcp = Math.hypot(mcps[i].x - wrist.x, mcps[i].y - wrist.y);
+    score += (dTip - dMcp) / palmWidth;
+  }
+
+  const thumbTip = hand[4], indexTip = hand[8];
+  const thumbOpen = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y) / palmWidth;
+  score += Math.max(0, thumbOpen - 0.25) * 0.8;
+
+  return Math.max(0, Math.min(1, (score - 1.0) / 4.2));
+}
+
+function trackCenter(hand, openValue) {
+  const pts = [0,5,9,13,17].map(i => hand[i]);
+  const palmCx = pts.reduce((a,p)=>a+p.x,0)/pts.length;
+  const palmCy = pts.reduce((a,p)=>a+p.y,0)/pts.length;
+  const pinchCx = (hand[4].x + hand[8].x) / 2;
+  const pinchCy = (hand[4].y + hand[8].y) / 2;
+  const lowZone = Math.max(0, 1 - openValue / 0.16);
+  const cx = palmCx * (1 - lowZone) + pinchCx * lowZone;
+  const cy = palmCy * (1 - lowZone) + pinchCy * lowZone;
+  plume.cx += (1 - cx - plume.cx) * (lowZone > 0 ? 0.22 : 0.18);
+  plume.cy += (cy - plume.cy) * (lowZone > 0 ? 0.22 : 0.18);
+}
+
+async function buildTracker() {
+  const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.34/wasm');
+  return await HandLandmarker.createFromOptions(vision, {
+    baseOptions: {
+      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+      delegate: 'CPU'
+    },
+    runningMode: 'VIDEO',
+    numHands: 1,
+    minHandDetectionConfidence: 0.2,
+    minHandPresenceConfidence: 0.2,
+    minTrackingConfidence: 0.2
+  });
+}
+
+async function startCamera() {
+  if (!window.isSecureContext) throw new Error('Open this page over HTTPS. On smartphones, the camera usually fails on file:// or HTTP.');
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser does not support getUserMedia.');
+
+  streamRef = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: {
+      facingMode: 'user',
+      width: { ideal: 320 },
+      height: { ideal: 240 },
+      frameRate: { ideal: 24, max: 30 }
+    }
+  });
+
+  video.srcObject = streamRef;
+  await new Promise((resolve, reject) => {
+    const onMeta = async () => {
+      try { await video.play(); resolve(); } catch (e) { reject(e); }
+    };
+    video.addEventListener('loadedmetadata', onMeta, { once: true });
+  });
+}
+
+function stopCamera() {
+  if (streamRef) {
+    streamRef.getTracks().forEach(t => t.stop());
+    streamRef = null;
+  }
+}
+
+function updateFallbackState() {
+  const now = performance.now();
+  const recentlyTracked = now - handSeenAt < 1200;
+  const startupGrace = startedAt && now - startedAt < 4500;
+  if (recentlyTracked) {
+    setFallbackVisible(false);
+    hintBadge.textContent = 'Representation: hand tracking active';
+    return;
+  }
+  hintBadge.textContent = 'Representation: illustrative particle cloud';
+  if (!startedAt) {
+    setFallbackVisible(false);
+    return;
+  }
+  if (startupGrace) {
+    setFallbackVisible(false);
+    return;
+  }
+  const reason = browserInfo.isFirefox
+    ? 'Hand tracking may be limited in Firefox. You can continue with the manual slider.'
+    : 'Hand tracking has not started yet. Open your hand in view of the camera or use the manual slider.';
+  setFallbackVisible(true, reason);
+}
+
+function detectStep() {
+  if (!running || !tracker || video.readyState < 2) return;
+  try {
+    const result = tracker.detectForVideo(video, performance.now());
+    if (result?.landmarks?.length) {
+      const hand = result.landmarks[0];
+      setFromHand(openness(hand));
+      trackCenter(hand, handValue);
+      trackBadge.textContent = 'Tracking: hand detected';
+      setFallbackVisible(false);
+    } else {
+      trackBadge.textContent = 'Tracking: hand not detected';
+    }
+  } catch (e) {
+    trackBadge.textContent = 'Tracking: unavailable';
+  }
+}
+
+function drawCloud(v) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  ctx.clearRect(0, 0, w, h);
+
+  const baseX = plume.cx * w;
+  const baseY = plume.cy * h;
+  const gold = v > 0.97;
+  const t = performance.now() * 0.001;
+
+  const stageFew = Math.max(0, Math.min(1, (v - 0.05) / 0.12));
+  const stageMany = Math.max(0, Math.min(1, (v - 0.16) / 0.18));
+  const cloudFadeIn = Math.max(0, Math.min(1, (v - 0.24) / 0.18));
+  const singleMoleculeZone = Math.max(0, 1 - v / 0.14);
+
+  let active = 1;
+  if (v < 0.08) active = 1;
+  else if (v < 0.16) active = Math.max(3, Math.floor(3 + stageFew * 9));
+  else if (v < 0.28) active = Math.max(12, Math.floor(12 + stageMany * 48));
+  else active = Math.max(60, Math.floor(60 + v * (particleCount - 60)));
+
+  let spread = 34;
+  if (v < 0.08) spread = 18 + v * 80;
+  else if (v < 0.18) spread = 34 + stageFew * 24;
+  else if (v < 0.34) spread = 54 + stageMany * 52;
+  else spread = 82 + v * 146;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  if (singleMoleculeZone > 0.001) {
+    const pulse = 0.92 + 0.08 * Math.sin(t * 2.6);
+    const moleculeR = 2.2 + singleMoleculeZone * 1.6;
+    const haloR = moleculeR * (1.65 + 0.14 * pulse);
+
+    const halo = ctx.createRadialGradient(baseX, baseY, 0, baseX, baseY, haloR);
+    halo.addColorStop(0, `rgba(120,235,255,${0.15 * singleMoleculeZone})`);
+    halo.addColorStop(0.55, `rgba(0,210,255,${0.08 * singleMoleculeZone})`);
+    halo.addColorStop(1, 'rgba(0,210,255,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(baseX, baseY, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(120,235,255,${0.13 * singleMoleculeZone})`;
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.arc(baseX, baseY, moleculeR * (1.33 + 0.04 * Math.sin(t * 1.6)), 0, Math.PI * 2);
+    ctx.stroke();
+
+    const moleculeGrad = ctx.createRadialGradient(
+      baseX - moleculeR * 0.18, baseY - moleculeR * 0.18, moleculeR * 0.1,
+      baseX, baseY, moleculeR
+    );
+    moleculeGrad.addColorStop(0, `rgba(215,250,255,${0.95 * singleMoleculeZone})`);
+    moleculeGrad.addColorStop(0.38, `rgba(60,220,255,${0.96 * singleMoleculeZone})`);
+    moleculeGrad.addColorStop(1, `rgba(0,170,235,${0.98 * singleMoleculeZone})`);
+    ctx.fillStyle = moleculeGrad;
+    ctx.beginPath();
+    ctx.arc(baseX, baseY, moleculeR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const fogStrength = Math.max(cloudFadeIn, stageMany * 0.55);
+  const coreGlow = ctx.createRadialGradient(baseX, baseY, 10, baseX, baseY, spread * 1.1);
+  if (gold) {
+    coreGlow.addColorStop(0, `rgba(255,246,185,${0.22 * Math.max(cloudFadeIn, 0.35)})`);
+    coreGlow.addColorStop(0.38, `rgba(255,215,0,${0.12 * Math.max(cloudFadeIn, 0.35)})`);
+    coreGlow.addColorStop(1, 'rgba(255,215,0,0)');
+  } else {
+    coreGlow.addColorStop(0, `rgba(245,255,255,${0.12 * fogStrength})`);
+    coreGlow.addColorStop(0.3, `rgba(120,245,255,${0.09 * fogStrength})`);
+    coreGlow.addColorStop(0.68, `rgba(0,200,255,${0.06 * fogStrength})`);
+    coreGlow.addColorStop(1, 'rgba(0,242,255,0)');
+  }
+  ctx.fillStyle = coreGlow;
+  ctx.beginPath();
+  ctx.arc(baseX, baseY, spread * 1.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (fogStrength > 0.04) {
+    const mistLayers = [
+      { dx: -0.24, dy: -0.11, r: 0.70, a1: 0.08 },
+      { dx: 0.20, dy: 0.07, r: 0.63, a1: 0.06 },
+      { dx: 0.03, dy: -0.18, r: 0.52, a1: 0.05 }
+    ];
+
+    for (const layer of mistLayers) {
+      const gx = baseX + spread * layer.dx;
+      const gy = baseY + spread * layer.dy;
+      const gr = spread * layer.r;
+      const g = ctx.createRadialGradient(gx, gy, 4, gx, gy, gr);
+      if (gold) {
+        g.addColorStop(0, `rgba(255,238,150,${layer.a1 * Math.max(cloudFadeIn, 0.35)})`);
+        g.addColorStop(1, 'rgba(255,215,0,0)');
+      } else {
+        g.addColorStop(0, `rgba(170,250,255,${layer.a1 * fogStrength})`);
+        g.addColorStop(0.5, `rgba(65,225,255,${(layer.a1 * 0.45) * fogStrength})`);
+        g.addColorStop(1, 'rgba(0,242,255,0)');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  for (let i = 0; i < active; i++) {
+    const p = particles[i];
+    p.j += 0.012 + v * 0.016;
+    p.pulse += 0.022 + p.depth * 0.006;
+    p.x += p.vx * (0.9 + v * 0.42) + Math.cos(p.j * 0.7) * 0.00035 * p.orbit;
+    p.y += p.vy * (0.9 + v * 0.42) + Math.sin(p.j * 0.9) * 0.00028 * p.orbit + p.drift;
+    if (p.x < -1 || p.x > 1) p.vx *= -1;
+    if (p.y < -1 || p.y > 1) p.vy *= -1;
+
+    const compactness = v < 0.18 ? 0.34 : (v < 0.34 ? 0.56 : 1);
+    const orbitX = Math.cos(p.j * p.orbit) * 0.18 * p.depth * compactness;
+    const orbitY = Math.sin(p.j * (0.82 + p.depth * 0.34)) * 0.15 * p.depth * compactness;
+    const x = baseX + (p.x + orbitX) * spread;
+    const y = baseY + (p.y + orbitY) * spread;
+    const twinkle = 0.82 + 0.18 * Math.sin(p.pulse + t * 1.9);
+    const sizeFactor = v < 0.16 ? 0.55 : (v < 0.3 ? 0.72 : 1);
+    const r = p.s * (0.56 + v * 0.72) * p.depth * twinkle * sizeFactor;
+    const alphaBase = v < 0.16 ? 0.55 + stageFew * 0.35 : 1;
+    const alpha = Math.min(0.95, p.a * (0.84 + 0.22 * twinkle) * alphaBase) * Math.max(fogStrength, stageFew * 0.6, 0.15);
+
+    if (alpha < 0.01) continue;
+
+    if (p.glow && (v > 0.18 || i < 12)) {
+      const glowRadius = r * (v < 0.16 ? 2.1 : 3.2);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, glowRadius);
+      if (gold) {
+        g.addColorStop(0, `rgba(255,250,225,${alpha * 0.32})`);
+        g.addColorStop(0.45, `rgba(255,215,0,${alpha * 0.15})`);
+        g.addColorStop(1, 'rgba(255,215,0,0)');
+      } else {
+        g.addColorStop(0, `rgba(255,255,255,${alpha * 0.24})`);
+        g.addColorStop(0.32, `rgba(150,245,255,${alpha * 0.17})`);
+        g.addColorStop(0.62, `rgba(0,210,255,${alpha * 0.10})`);
+        g.addColorStop(1, 'rgba(0,242,255,0)');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, glowRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.fillStyle = gold ? `rgba(255,220,60,${alpha})` : `rgba(40,230,255,${alpha})`;
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (p.depth > 1.03 && v > 0.16) {
+      ctx.beginPath();
+      ctx.fillStyle = gold ? `rgba(255,252,235,${alpha * 0.34})` : `rgba(255,255,255,${alpha * 0.26})`;
+      ctx.arc(x, y, r * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+let lastPaint = 0;
+function paint(now) {
+  if (!running) return;
+  const minGap = 1000 / drawFPS;
+  if (!lastPaint || now - lastPaint >= minGap) {
+    lastPaint = now;
+    const t = currentTarget();
+    smoothValue += (t - smoothValue) * (t > 0.96 ? 0.07 : 0.12);
+    updateUI(smoothValue);
+    drawCloud(smoothValue);
+    updateFallbackState();
+  }
+  drawTimer = requestAnimationFrame(paint);
+}
+
+async function init() {
+  if (booting) return;
+  booting = true;
+  startBtn.disabled = true;
+  startBtn.textContent = 'Loading…';
+  errorBox.hidden = true;
+  setStatus('Status: loading…');
+
+  try {
+    tracker = await buildTracker();
+    setStatus('Status: starting camera…');
+    await startCamera();
+    resize();
+    running = true;
+    overlay.style.display = 'none';
+    startedAt = performance.now();
+    updateBrowserNotice();
+    trackBadge.textContent = 'Tracking: waiting for hand';
+    modeBadge.textContent = 'Mode: manual control';
+    setManual(0);
+    smoothValue = 0;
+    setFallbackVisible(false);
+    avogadroLock = false;
+    avogadroStableSince = 0;
+    detectTimer = setInterval(detectStep, detectIntervalMs);
+    cancelAnimationFrame(drawTimer);
+    drawTimer = requestAnimationFrame(paint);
+    setStatus('Status: simulation active');
+    hintBadge.textContent = 'Representation: illustrative particle cloud';
+  } catch (e) {
+    console.error(e);
+    fail(e?.message || 'Unknown startup failure.');
+  } finally {
+    booting = false;
+    startBtn.disabled = false;
+    startBtn.textContent = 'Launch Experience';
+  }
+}
+
+startBtn.addEventListener('click', init);
+retryBtn.addEventListener('click', () => {
+  errorBox.hidden = true;
+  init();
+});
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) {
+    running = false;
+    startedAt = 0;
+    clearInterval(detectTimer);
+    cancelAnimationFrame(drawTimer);
+    setStatus('Status: paused');
+  } else if (video.srcObject) {
+    try { await video.play(); } catch {}
+    running = true;
+    startedAt = performance.now();
+    clearInterval(detectTimer);
+    detectTimer = setInterval(detectStep, detectIntervalMs);
+    cancelAnimationFrame(drawTimer);
+    drawTimer = requestAnimationFrame(paint);
+    setStatus('Status: simulation active');
+    hintBadge.textContent = 'Representation: illustrative particle cloud';
+  }
+});
+window.addEventListener('beforeunload', stopCamera);
+
+updateBrowserNotice();
+resize();
+updateUI(0);
+drawCloud(0);
+updateFallbackState();
+</script>
+</body>
+</html>
